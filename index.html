@@ -15,33 +15,32 @@
 
         <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
             <div class="bg-gray-800 p-5 rounded-lg shadow-lg col-span-1">
-                <h2 class="text-md font-semibold mb-2">১. মেইল আপলোড (mail|pass)</h2>
-                <textarea id="rawMails" rows="6" class="w-full bg-gray-700 text-white p-2 rounded text-sm mb-3" placeholder="example@outlook.com|pass123"></textarea>
-                <button onclick="uploadMails()" class="w-full bg-indigo-600 hover:bg-indigo-700 py-2 rounded font-semibold text-sm">Upload to Pool</button>
-                <p id="uploadStatus" class="text-emerald-400 text-xs mt-2"></p>
+                <h2 class="text-md font-semibold mb-2">১. মেইল পুল (mail|pass)</h2>
+                <textarea id="rawMails" rows="10" class="w-full bg-gray-700 text-white p-2 rounded text-sm mb-3 font-mono" placeholder="example@outlook.com|pass123&#10;test@gmail.com|app_pass"></textarea>
+                <p class="text-xs text-gray-400">এখানে আপনার ৫-১০টি মেইল পেস্ট করে রাখবেন। Request এ ক্লিক করলে প্রথম মেইলটি একটিভ হবে। কাজ শেষে Done দিলে ওটা উপর থেকে কেটে দেবেন।</p>
             </div>
 
             <div class="bg-gray-800 p-5 rounded-lg shadow-lg col-span-2">
-                <h2 class="text-md font-semibold mb-4">২. লাইভ ওয়ার্কস্পেস</h2>
+                <h2 class="text-md font-semibold mb-4">②. লাইভ ওয়ার্কস্পেস</h2>
                 <div class="flex gap-2 mb-4">
-                    <button onclick="requestMail()" class="bg-emerald-600 hover:bg-emerald-700 py-2 px-4 rounded text-sm font-semibold">Request Mail</button>
+                    <button onclick="requestMail()" class="bg-emerald-600 hover:bg-emerald-700 py-2 px-4 rounded text-sm font-semibold">Request Next Mail</button>
                     <button onclick="endSession()" class="bg-rose-600 hover:bg-rose-700 py-2 px-4 rounded text-sm font-semibold">Done & Burn</button>
                 </div>
 
                 <div class="bg-gray-700 p-3 rounded flex justify-between items-center mb-4">
                     <div>
                         <span class="text-xs text-indigo-300 block font-bold">ACTIVE MAIL:</span>
-                        <span id="activeEmail" class="text-lg font-mono">No Active Mail</span>
+                        <span id="activeEmail" class="text-lg font-mono text-emerald-400">No Active Mail</span>
                     </div>
                     <button onclick="navigator.clipboard.writeText(document.getElementById('activeEmail').innerText)" class="bg-gray-600 py-1 px-3 rounded text-xs">Copy</button>
                 </div>
 
                 <div class="bg-gray-950 p-3 rounded border border-gray-800">
                     <div class="flex justify-between mb-2">
-                        <span class="text-xs font-bold text-gray-400">LIVE INBOX (AUTO REFRESH)</span>
+                        <span class="text-xs font-bold text-gray-400">LIVE INBOX (AUTO REFRESH - 4s)</span>
                     </div>
                     <h3 id="mailSubject" class="text-indigo-400 font-semibold text-sm mb-1">অপেক্ষা করা হচ্ছে...</h3>
-                    <div id="mailBody" class="text-gray-300 text-xs bg-gray-900 p-2 rounded max-h-40 overflow-y-auto">কোড এখানে শো করবে।</div>
+                    <div id="mailBody" class="text-gray-300 text-xs bg-gray-900 p-2 rounded max-h-40 overflow-y-auto whitespace-pre-line">কোড এখানে শো করবে।</div>
                 </div>
             </div>
         </div>
@@ -49,23 +48,24 @@
 
     <script>
         let interval = null;
-        async function uploadMails() {
+
+        async function requestMail() {
+            clearInterval(interval);
             const rawText = document.getElementById('rawMails').value;
-            const res = await fetch('/api/upload', {
+            
+            const res = await fetch('/api/request-mail', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ rawText })
             });
             const data = await res.json();
-            document.getElementById('uploadStatus').innerText = data.message;
-        }
-
-        async function requestMail() {
-            clearInterval(interval);
-            const res = await fetch('/api/request-mail');
-            const data = await res.json();
+            
             if(data.error) return alert(data.error);
             document.getElementById('activeEmail').innerText = data.email;
+            
+            document.getElementById('mailSubject').innerText = "Connecting to Inbox...";
+            document.getElementById('mailBody').innerText = "মেইল সার্ভারে কানেক্ট করা হচ্ছে, অপেক্ষা করুন...";
+            
             interval = setInterval(checkInbox, 4000); 
         }
 
@@ -81,9 +81,16 @@
         async function endSession() {
             clearInterval(interval);
             await fetch('/api/end-session', { method: 'POST' });
+            
+            // প্রথম লাইনটি টেক্সটবক্স থেকে রিমুভ করার লজিক
+            const textarea = document.getElementById('rawMails');
+            const lines = textarea.value.split('\n');
+            lines.shift(); // প্রথম লাইন বাদ দিয়ে দিল
+            textarea.value = lines.join('\n');
+
             document.getElementById('activeEmail').innerText = "No Active Mail";
             document.getElementById('mailSubject').innerText = "সেশন শেষ";
-            document.getElementById('mailBody').innerText = "মেইলটি রিমুভ করা হয়েছে।";
+            document.getElementById('mailBody').innerText = "মেইলটি লিস্ট থেকে রিমুভ করা হয়েছে। পরের মেইলের জন্য আবার Request দিন।";
         }
     </script>
 </body>
