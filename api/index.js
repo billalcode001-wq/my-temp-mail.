@@ -7,9 +7,8 @@ const app = express();
 app.use(cors());
 app.use(express.json());
 
-// ফ্রি মেমোরি পুল (ভ্যারিয়েবল)
-global.mailPool = global.mailPool || [];
-global.currentSession = global.currentSession || null;
+// সার্ভারলেস সেশন ম্যানেজমেন্টের জন্য (Vercel Global Bypass)
+global.activeSession = global.activeSession || null;
 
 function getImapConfig(email, password) {
     const domain = email.split('@')[1];
@@ -20,53 +19,50 @@ function getImapConfig(email, password) {
     return { host, port: 993, auth: { user: email, pass: password }, secure: true };
 }
 
-app.post('/api/upload', (req, res) => {
+// সরাসরি টেক্সট বক্স থেকেই মেইল রিকোয়েস্ট প্রসেস করা
+app.post('/api/request-mail', (req, res) => {
     const { rawText } = req.body;
-    rawText.split('\n').forEach(line => {
-        if(line.includes('|')) {
-            const [email, password] = line.trim().split('|');
-            if(email && password) global.mailPool.push({ email, password, status: 'Available' });
-        }
-    });
-    res.json({ success: true, message: `${global.mailPool.length} টি মেইল লোড হয়েছে।` });
-});
+    if (!rawText) return res.status(400).json({ error: 'দয়া করে মেইল ও পাসওয়ার্ড ইনপুট দিন!' });
 
-app.get('/api/request-mail', (req, res) => {
-    const availableMail = global.mailPool.find(m => m.status === 'Available');
-    if (!availableMail) return res.status(400).json({ error: 'ফ্রি মেইল নেই!' });
-    availableMail.status = 'Busy';
-    global.currentSession = availableMail;
-    res.json({ email: availableMail.email });
+    const lines = rawText.split('\n');
+    const availableMail = lines.find(line => line.includes('|'));
+
+    if (!availableMail) return res.status(400).json({ error: 'সঠিক ফরম্যাটে কোনো মেইল পাওয়া যায়নি!' });
+
+    const [email, password] = availableMail.trim().split('|');
+    global.activeSession = { email, password };
+
+    res.json({ email: email });
 });
 
 app.get('/api/check-inbox', async (req, res) => {
-    if (!global.currentSession) return res.status(400).json({ error: 'কোনো মেইল একটিভ নেই।' });
-    const config = getImapConfig(global.currentSession.email, global.currentSession.password);
+    if (!global.activeSession) return res.status(400).json({ error: 'কোনো মেইল একটিভ নেই।' });
+    
+    const config = getImapConfig(global.activeSession.email, global.activeSession.password);
     const client = new ImapClient(config.host, config.port, { auth: config.auth, useSecureTransport: true });
+    
     try {
         await client.connect();
         await client.selectMailbox('INBOX');
         const messages = await client.listMessages('INBOX', '*:*', ['uid', 'flags', 'body[]']);
+        
         if (messages.length === 0) {
             await client.close();
-            return res.json({ subject: 'No mail yet', body: 'অপেক্ষা করা হচ্ছে...' });
+            return res.json({ subject: 'No mail yet', body: 'কোডের জন্য অপেক্ষা করা হচ্ছে...' });
         }
-        const parsed = await simpleParser(messages[0]['body[]']);
+        
+        const parsed = await simpleParser(messages[messages.length - 1]['body[]']); // একদম লেটেস্ট মেইলটি রিড করার জন্য
         await client.close();
+        
         res.json({ subject: parsed.subject, body: parsed.text || parsed.html });
     } catch (err) {
-        res.json({ subject: 'Error', body: 'লগইন ব্যর্থ! অ্যাপ পাসওয়ার্ড চেক করুন।' });
+        res.json({ subject: 'Connection Error', body: 'মেইলে লগইন করা যাচ্ছে না! মেইল অথবা অ্যাপ পাসওয়ার্ড ভুল, অথবা IMAP অফ করা।' });
     }
 });
 
 app.post('/api/end-session', (req, res) => {
-    if (global.currentSession) {
-        global.currentSession.status = 'Used';
-        global.currentSession = null;
-        res.json({ success: true });
-    } else {
-        res.status(400).json({ error: 'কোনো সেশন নেই।' });
-    }
+    global.activeSession = null;
+    res.json({ success: true });
 });
 
 module.exports = app;
